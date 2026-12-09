@@ -1,0 +1,168 @@
+{
+  "index": "catalog",
+  "version": "next",
+  "width": 2,
+  "created": 15,
+  "anchors": [
+    {
+      "id": "a-0-0",
+      "shard": "s-0",
+      "cohort": "niche",
+      "vector": [
+        400,
+        803
+      ],
+      "priority": 20
+    },
+    {
+      "id": "a-0-1",
+      "shard": "s-0",
+      "cohort": "frequent",
+      "vector": [
+        397,
+        824
+      ],
+      "priority": 5
+    },
+    {
+      "id": "a-0-2",
+      "shard": "s-0",
+      "cohort": "niche",
+      "vector": [
+        394,
+        842
+      ],
+      "priority": 5
+    },
+    {
+      "id": "a-0-3",
+      "shard": "s-0",
+      "cohort": "frequent",
+      "vector": [
+        391,
+        863
+      ],
+      "priority": 20
+    },
+    {
+      "id": "a-0-4",
+      "shard": "s-0",
+      "cohort": "niche",
+      "vector": [
+        388,
+        887
+      ],
+      "priority": 5
+    },
+    {
+      "id": "a-0-5",
+      "shard": "s-0",
+      "cohort": "frequent",
+      "vector": [
+        400,
+        911
+      ],
+      "priority": 5
+    },
+    {
+      "id": "a-0-6",
+      "shard": "s-0",
+      "cohort": "niche",
+      "vector": [
+        397,
+        932
+      ],
+      "priority": 20
+    },
+    {
+      "id": "a-0-7",
+      "shard": "s-0",
+      "cohort": "frequent",
+      "vector": [
+        394,
+        950
+      ],
+      "priority": 5
+    },
+    {
+      "id": "a-1-0",
+      "shard": "s-1",
+      "cohort": "niche",
+      "vector": [
+        400,
+        806
+      ],
+      "priority": 20
+    },
+    {
+      "id": "a-1-1",
+      "shard": "s-1",
+      "cohort": "frequent",
+      "vector": [
+        397,
+        824
+      ],
+      "priority": 5
+    },
+    {
+      "id": "a-1-2",
+      "shard": "s-1",
+      "cohort": "niche",
+      "vector": [
+        394,
+        845
+      ],
+      "priority": 5
+    },
+    {
+      "id": "a-1-3",
+      "shard": "s-1",
+      "cohort": "frequent",
+      "vector": [
+        391,
+        869
+      ],
+      "priority": 20
+    },
+    {
+      "id": "a-1-4",
+      "shard": "s-1",
+      "cohort": "niche",
+      "vector": [
+        388,
+        890
+      ],
+      "priority": 5
+    },
+    {
+      "id": "a-1-5",
+      "shard": "s-1",
+      "cohort": "frequent",
+      "vector": [
+        400,
+        905
+      ],
+      "priority": 5
+    },
+    {
+      "id": "a-1-6",
+      "shard": "s-1",
+      "cohort": "niche",
+      "vector": [
+        397,
+        926
+      ],
+      "priority": 20
+    },
+    {
+      "id": "a-1-7",
+      "shard": "s-1",
+      "cohort": "frequent",
+      "vector": [
+        394,
+        953
+      ],
+      "priority": 5
+    }
+  ]
+}

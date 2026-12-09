@@ -1,0 +1,11 @@
+{
+  "index": "catalog",
+  "key": "morning",
+  "previous": "old",
+  "target": "next",
+  "at": 20,
+  "shelf": 40,
+  "neighbors": 2,
+  "minimum": 2,
+  "limit": 3.5
+}

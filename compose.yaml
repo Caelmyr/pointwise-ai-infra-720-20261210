@@ -1,0 +1,9 @@
+services:
+  app:
+    build: .
+    ports:
+      - "18323:8080"
+    volumes:
+      - anchors:/state
+volumes:
+  anchors:
