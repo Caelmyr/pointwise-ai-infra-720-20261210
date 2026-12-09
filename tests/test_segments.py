@@ -4,7 +4,8 @@ import unittest
 from anchorlease.anchors.service import edition
 from anchorlease.probes.contracts import Grid
 from anchorlease.probes.scenario import encoder
-from anchorlease.segments.service import coverage_delta, evidence, incomplete, redistribution, shard_pairs
+from anchorlease.segments.service import (comparison_class, comparison_findings, coverage_delta, evidence,
+                                          incomplete, redistribution, shard_pairs)
 from support import editions
 
 
@@ -73,3 +74,55 @@ class TestSegments(unittest.TestCase):
         self.assertIsNone(result['motion'])
         self.assertFalse(result['encoder_width_equal'])
         self.assertEqual(result['neighborhood']['changed'], [])
+
+    def test_reframe_is_reusable_even_with_large_native_motion(self):
+        left, right = editions('reframe')
+        detail = evidence(shard_pairs(left, right)[0], 2, 2, True)
+        self.assertEqual(comparison_class(detail), 'reusable')
+        findings = comparison_findings(detail)
+        self.assertEqual(findings['class'], 'reusable')
+        self.assertEqual(findings['affected_anchors'], [])
+        self.assertEqual(findings['changed_pages'], [])
+        self.assertGreater(detail['motion']['rms'], 100)
+
+    def test_scramble_is_classified_as_ranking_change_with_pages(self):
+        left, right = editions('scramble')
+        detail = evidence(shard_pairs(left, right)[0], 2, 2, True)
+        self.assertEqual(comparison_class(detail), 'ranking_changed')
+        findings = comparison_findings(detail)
+        self.assertEqual(findings['affected_anchors'], detail['neighborhood']['changed'])
+        self.assertEqual([page['anchor'] for page in findings['changed_pages']],
+                         detail['neighborhood']['changed'])
+        page = findings['changed_pages'][0]
+        self.assertTrue(page['lost'] or page['gained'] or page['displaced'])
+
+    def test_collapse_is_geometry_incomparable_not_reusable(self):
+        left, right = editions('collapse')
+        detail = evidence(shard_pairs(left, right)[0], 2, 2, True)
+        self.assertEqual(detail['layout_comparison'], 'dispersion_changed')
+        self.assertEqual(comparison_class(detail), 'geometry_incomparable')
+        findings = comparison_findings(detail)
+        self.assertTrue(findings['incomparable_anchors'])
+        self.assertEqual(findings['affected_anchors'], findings['incomparable_anchors'])
+        self.assertEqual(findings['class'], 'geometry_incomparable')
+
+    def test_coverage_gap_is_distinct_from_ranking_change(self):
+        left, right = editions()
+        raw = right.public()
+        raw['anchors'][0]['cohort'] = 'rare'
+        detail = evidence(shard_pairs(left, edition(raw))[0], 2, 2, True)
+        self.assertEqual(comparison_class(detail), 'coverage_gap')
+        findings = comparison_findings(detail)
+        self.assertEqual(findings['undercovered_cohorts'], ['rare'])
+        self.assertEqual(findings['class'], 'coverage_gap')
+
+    def test_membership_gap_lists_missing_and_new_anchors(self):
+        left, right = editions()
+        raw = right.public()
+        moved = raw['anchors'].pop(0)
+        detail = evidence(shard_pairs(left, edition(raw))[0], 2, 2, True)
+        self.assertEqual(comparison_class(detail), 'membership_gap')
+        findings = comparison_findings(detail)
+        self.assertEqual(findings['membership']['new'], [])
+        self.assertEqual(findings['membership']['missing'], [moved['id']])
+        self.assertEqual(findings['affected_anchors'], [moved['id']])

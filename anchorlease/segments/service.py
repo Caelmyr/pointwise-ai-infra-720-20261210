@@ -95,6 +95,65 @@ def coverage_delta(first, second):
     return result
 
 
+def comparison_class(detail):
+    coverage = detail['coverage']
+    if not coverage['target']:
+        return 'shard_removed'
+    if not coverage['previous']:
+        return 'fresh_shard'
+    if not detail['encoder_width_equal']:
+        return 'width_changed'
+    if any(not cell['covered'] for cell in detail['cohorts'].values()):
+        return 'coverage_gap'
+    if coverage['ratio'] != 1:
+        return 'membership_gap'
+    if detail['layout_comparison'] != 'comparable':
+        return 'geometry_incomparable'
+    if detail['neighborhood']['changed']:
+        return 'ranking_changed'
+    return 'reusable'
+
+
+def comparison_findings(detail):
+    kind = comparison_class(detail)
+    rows = detail['neighborhood']['rows']
+    coverage = detail['coverage']
+    changed_pages = [{'anchor': row['anchor'], 'cohort': row['cohort'], 'priority': row['priority'],
+                      'old': row['old'], 'new': row['new'], 'lost': row['lost'], 'gained': row['gained'],
+                      'displaced': row['displaced']} for row in rows if not row['exact']]
+    tied = [row['anchor'] for row in rows if row['old_margin'] == 0 or row['new_margin'] == 0]
+    if kind == 'geometry_incomparable':
+        incomparable = tied or [row['anchor'] for row in rows]
+        incomparable_pages = [{'anchor': row['anchor'], 'old': row['old'], 'new': row['new']}
+                              for row in rows if row['anchor'] in set(incomparable)]
+    else:
+        incomparable, incomparable_pages = [], []
+    if kind == 'ranking_changed':
+        affected = [page['anchor'] for page in changed_pages]
+    elif kind == 'geometry_incomparable':
+        affected = incomparable
+    elif kind == 'membership_gap':
+        affected = sorted(list(coverage['missing']) + list(coverage['new']))
+    else:
+        affected = []
+    return {'class': kind, 'compared_anchors': len(rows),
+            'undercovered_cohorts': sorted(name for name, cell in detail['cohorts'].items() if not cell['covered']),
+            'membership': {'missing': list(coverage['missing']), 'new': list(coverage['new']),
+                           'changed_cohort': list(coverage['changed_cohort'])},
+            'incomparable_anchors': incomparable, 'incomparable_pages': incomparable_pages,
+            'changed_pages': changed_pages, 'affected_anchors': affected}
+
+
+def comparison_rollup(shards):
+    grouped = {}
+    for key in sorted(shards):
+        findings = shards[key]['findings']
+        grouped.setdefault(findings['class'], []).append(
+            {'shard': key, 'affected_anchors': findings['affected_anchors'],
+             'undercovered_cohorts': findings['undercovered_cohorts']})
+    return grouped
+
+
 def unstable_inventory(shard):
     groups = {}
     for row in shard['neighborhood']['rows']:

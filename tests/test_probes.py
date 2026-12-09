@@ -17,6 +17,30 @@ class TestProbes(unittest.TestCase):
         self.assertEqual(equal['expired']['sources'], {'rebuilt': 2})
         self.assertEqual(equal['serving']['queries'][0]['neighbors'], equal['expired']['queries'][0]['neighbors'])
 
+    def test_reframe_serves_old_cache_and_scramble_rebuilds_from_candidate(self):
+        result = demo()['scenarios']
+        reframe, scramble = result['reframe'], result['scramble']
+        self.assertEqual({row['comparison'] for row in reframe['disposition']['routing']}, {'reusable'})
+        self.assertEqual(reframe['serving']['sources'], {'cached': 2})
+        self.assertEqual(reframe['expired']['sources'], {'rebuilt': 2})
+        self.assertEqual(reframe['audit']['mismatch'], [])
+        self.assertEqual({row['comparison'] for row in scramble['disposition']['routing']},
+                         {'ranking_changed'})
+        self.assertEqual(scramble['serving']['sources'], {'rebuilt': 2})
+        self.assertEqual(scramble['expired']['sources'], {'rebuilt': 2})
+        self.assertEqual(scramble['audit']['mismatch'], [])
+        for row in scramble['disposition']['routing']:
+            self.assertTrue(row['affected_anchors'])
+        for mode in ('reframe', 'scramble'):
+            for query in result[mode]['expired']['queries']:
+                self.assertEqual(query['page_version'], 'next')
+        for query in scramble['serving']['queries']:
+            self.assertEqual(query['page_version'], 'next')
+        for query in reframe['serving']['queries']:
+            self.assertEqual(query['version'], 'next')
+            self.assertEqual(query['page_version'], 'old')
+            self.assertEqual(query['source'], 'cached')
+
     def test_shaped_fixture_produces_same_ids_at_all_coordinates(self):
         before = encoder('old', GRID)
         after = encoder('next', GRID, 'reframe')
@@ -37,17 +61,24 @@ class TestProbes(unittest.TestCase):
         output = bench(1, 8, 30)
         self.assertEqual(output['anchors'], 8)
         self.assertEqual(sum(output['sources'].values()), 1)
+        self.assertEqual(output['sources'], {'cached': 1})
+        self.assertEqual(output['rollup']['actions'], {'reuse': 1})
         self.assertEqual(len(output['digest']), 64)
         self.assertGreater(output['peak_bytes'], 0)
         self.assertGreater(output['neighbors_p95_ms'], 0)
         self.assertGreater(output['anchors_per_second'], 0)
 
     def test_fuzz_recomputes_identical_digest_after_shuffle(self):
-        result = fuzz(1, 732)
-        self.assertEqual(result['trials'], 1)
-        self.assertEqual(len(result['checks'][0]['digest']), 64)
-        self.assertIn(result['checks'][0]['mode'], ('same', 'reframe', 'scramble', 'collapse'))
-        self.assertEqual(len(result['checks'][0]['sources']), 1)
+        result = fuzz(4, 732)
+        self.assertEqual(result['trials'], 4)
+        for check in result['checks']:
+            self.assertEqual(len(check['digest']), 64)
+            self.assertIn(check['mode'], ('same', 'reframe', 'scramble', 'collapse'))
+            self.assertEqual(len(check['sources']), 1)
+            if check['mode'] in ('same', 'reframe'):
+                self.assertEqual(check['sources'], ['cached'])
+            else:
+                self.assertEqual(check['sources'], ['rebuilt'])
 
     def test_shadow_fetch_pins_one_assessment_in_cold_storage(self):
         with TemporaryDirectory() as temp:

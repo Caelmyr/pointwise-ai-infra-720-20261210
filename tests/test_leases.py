@@ -18,10 +18,38 @@ class TestLeases(unittest.TestCase):
 
     def test_incomplete_geometry_records_rebuild(self):
         report = trial('collapse')
-        self.assertEqual(report['shards']['s-0']['decision'], 'rebuild')
-        self.assertIsNone(report['shards']['s-0']['expires'])
+        shard = report['shards']['s-0']
+        self.assertEqual(shard['decision'], 'rebuild')
+        self.assertIsNone(shard['expires'])
+        self.assertEqual(shard['reason'], 'geometry_incomparable')
+        self.assertEqual(shard['findings']['class'], 'geometry_incomparable')
+        self.assertTrue(shard['findings']['incomparable_anchors'])
         self.assertEqual(report['rebuild_queue'][0]['shard'], 's-0')
         self.assertEqual(report['rollup']['actions'], {'rebuild': 1})
+
+    def test_reframe_reuses_despite_large_coordinate_motion(self):
+        report = trial('reframe')
+        shard = report['shards']['s-0']
+        self.assertEqual(shard['decision'], 'reuse')
+        self.assertEqual(shard['reason'], 'neighborhood_unchanged')
+        self.assertEqual(shard['findings']['class'], 'reusable')
+        self.assertEqual(shard['findings']['affected_anchors'], [])
+        self.assertGreater(shard['motion']['rms'], 100)
+        self.assertEqual(report['rollup']['actions'], {'reuse': 1})
+        self.assertEqual(sorted(report['rollup']['comparison']), ['reusable'])
+
+    def test_scramble_rebuilds_on_real_ranking_change(self):
+        report = trial('scramble')
+        shard = report['shards']['s-0']
+        self.assertEqual(shard['decision'], 'rebuild')
+        self.assertEqual(shard['reason'], 'neighbor_page_changed')
+        self.assertEqual(shard['findings']['class'], 'ranking_changed')
+        changed = shard['neighborhood']['changed']
+        self.assertTrue(changed)
+        self.assertEqual(shard['findings']['affected_anchors'], changed)
+        pages = {page['anchor']: page for page in shard['findings']['changed_pages']}
+        for anchor in changed:
+            self.assertNotEqual(pages[anchor]['old'], pages[anchor]['new'])
 
     def test_two_phase_publication_checks_expected_pointer(self):
         result = trial()

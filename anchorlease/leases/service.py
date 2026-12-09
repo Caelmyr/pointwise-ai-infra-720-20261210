@@ -1,5 +1,7 @@
 from anchorlease.anchors.service import compare_catalog, digest
-from anchorlease.segments.service import evidence, incomplete, priority_damage, redistribution, reentry_queue, shard_pairs, unstable_inventory
+from anchorlease.segments.service import (comparison_findings, comparison_rollup, evidence, incomplete,
+                                          priority_damage, redistribution, reentry_queue, shard_pairs,
+                                          unstable_inventory)
 
 from .adoption import allocation, award, ready_for_publication
 
@@ -16,12 +18,13 @@ def assess(before, after, plan):
         detail = evidence(segment, plan.minimum, plan.neighbors, before.width == after.width)
         disposition = award(detail, plan)
         report['shards'][segment.key] = {**detail, **disposition.public(),
+                                        'findings': comparison_findings(detail),
                                         'cohort_damage': priority_damage(detail['neighborhood']['rows']),
                                         'order_damage': unstable_inventory(detail)}
     report['relocated'] = redistribution(before, after)
     report['rebuild_queue'] = reentry_queue(report['shards'])
     rows = list(report['shards'].values())
-    report['rollup'] = {**allocation(rows), **incomplete(rows)}
+    report['rollup'] = {**allocation(rows), **incomplete(rows), 'comparison': comparison_rollup(report['shards'])}
     return {**report, 'digest': digest(report)}
 
 
@@ -38,10 +41,15 @@ def manifest(assessment):
     shortest = []
     for key, row in assessment['shards'].items():
         shortest.append({'shard': key, 'decision': row['decision'], 'reason': row['reason'],
+                         'comparison': row['findings']['class'],
+                         'affected_anchors': row['findings']['affected_anchors'],
+                         'undercovered_cohorts': row['findings']['undercovered_cohorts'],
                          'deadline': row['expires'], 'shared': row['coverage']['shared'],
-                         'changed_pages': len(row['neighborhood']['changed'])})
+                         'changed_pages': len(row['neighborhood']['changed']),
+                         'motion_rms': None if row['motion'] is None else row['motion']['rms']})
     return {'index': assessment['request']['index'], 'plan': assessment['request']['key'],
-            'digest': assessment['digest'], 'routing': shortest}
+            'digest': assessment['digest'], 'routing': shortest,
+            'comparison': assessment['rollup']['comparison']}
 
 
 def renewal_schedule(assessment, asof):

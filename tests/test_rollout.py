@@ -84,6 +84,24 @@ class TestRollout(StoreTest):
         self.assertIn('unknown anchor', message['error'])
         self.assertEqual(self.query()['source'], 'cached')
 
+    def test_membership_change_rebuilds_and_reports_missing_anchor(self):
+        before = encoder('old', GRID)
+        after = encoder('next', GRID)
+        after['anchors'] = [row for row in after['anchors'] if row['id'] != 'a-0-2']
+        self.call('register', before)
+        self.call('register', after)
+        prepared = self.call('evaluate', policy())
+        shard = prepared['shards']['s-0']
+        self.assertEqual(shard['decision'], 'rebuild')
+        self.assertEqual(shard['reason'], 'membership')
+        self.assertEqual(shard['findings']['class'], 'membership_gap')
+        self.assertEqual(shard['findings']['affected_anchors'], ['a-0-2'])
+        self.assertEqual(prepared['rollup']['comparison']['membership_gap'][0]['affected_anchors'], ['a-0-2'])
+        self.call('publish', {**BASE, 'at': 25, 'expected': None})
+        self.assertEqual(self.query()['source'], 'rebuilt')
+        self.assertEqual(self.query()['reason'], 'membership')
+        self.assertEqual(self.call('cache', {**BASE, 'at': 40})['count'], 0)
+
     def test_undersupported_cohort_is_visible_in_release_rebuild_queue(self):
         raw = encoder('next', GRID)
         raw['anchors'][0]['cohort'] = 'new-cohort'
@@ -100,21 +118,27 @@ class TestRollout(StoreTest):
         self.assertEqual(record['count'], 0)
         self.assertEqual(self.call('audit_pages', BASE)['validated'], 0)
 
-    def test_audit_run_with_same_request_observes_stale_page(self):
+    def test_ranking_change_rebuilds_immediately_without_a_stale_window(self):
         self.publish('scramble')
         flow = self.call('review', BASE)['assessment']
-        changed = flow['shards']['s-0']['neighborhood']['changed']
-        controls = [self.req(anchor) for anchor in changed]
-        self.assertTrue(controls)
-        outcome = audit_run(self.location, 'morning', controls)
-        self.assertEqual(outcome['mismatch'], changed)
-        self.assertTrue(outcome['assessment_unchanged'])
-        self.assertTrue(outcome['cache']['consistent'])
-        self.assertTrue(all(not row['same_page'] and row['moves'] for row in outcome['reads']))
+        shard = flow['shards']['s-0']
+        changed = shard['neighborhood']['changed']
+        self.assertTrue(changed)
+        self.assertEqual(shard['decision'], 'rebuild')
+        self.assertEqual(shard['reason'], 'neighbor_page_changed')
+        self.assertEqual(shard['findings']['class'], 'ranking_changed')
+        self.assertEqual(shard['findings']['affected_anchors'], changed)
+        outcome = audit_run(self.location, 'morning', [self.req(anchor) for anchor in changed])
+        self.assertEqual(outcome['mismatch'], [])
+        self.assertTrue(all(row['same_page'] for row in outcome['reads']))
         for anchor in changed:
-            a = self.query(at=59, user=anchor)
-            b = self.query(at=60, user=anchor)
-            self.assertNotEqual(a['neighbors'], b['neighbors'])
+            inside = self.query(at=25, user=anchor)
+            later = self.query(at=59, user=anchor)
+            self.assertEqual(inside['source'], 'rebuilt')
+            self.assertEqual(inside['reason'], 'neighbor_page_changed')
+            self.assertEqual(inside['page_version'], 'next')
+            self.assertEqual(inside['neighbors'], later['neighbors'])
+        self.assertEqual(self.call('cache', {**BASE, 'at': 40})['count'], 0)
 
     def test_two_plans_expose_consistent_renewal_previews(self):
         self.publish()
@@ -140,14 +164,37 @@ class TestRollout(StoreTest):
         prepared = self.call('evaluate', policy())
         self.assertEqual(prepared['rollup']['actions'], {'rebuild': 1, 'reuse': 1})
         a, b = (prepared['shards'][key] for key in ('s-0', 's-1'))
-        self.assertEqual(a['reason'], 'within_motion_limit')
-        self.assertEqual(b['reason'], 'collapsed_geometry')
+        self.assertEqual(a['reason'], 'neighborhood_unchanged')
+        self.assertEqual(a['findings']['class'], 'reusable')
+        self.assertEqual(b['reason'], 'geometry_incomparable')
+        self.assertEqual(b['findings']['class'], 'geometry_incomparable')
+        self.assertTrue(b['findings']['incomparable_anchors'])
+        self.assertEqual(prepared['rollup']['comparison']['reusable'][0]['shard'], 's-0')
+        self.assertEqual(prepared['rollup']['comparison']['geometry_incomparable'][0]['shard'], 's-1')
         self.call('publish', {**BASE, 'at': 25, 'expected': None})
         self.assertEqual(self.query(user='a-0-0')['page_version'], 'old')
         self.assertEqual(self.query(user='a-1-0')['page_version'], 'next')
         cache = self.call('cache', {**BASE, 'at': 40})
         self.assertEqual(set(cache['inventory']), {'s-0'})
         self.assertEqual(cache['count'], 8)
+
+    def test_reframed_coordinates_reuse_cache_with_coordinate_motion_recorded(self):
+        result = self.publish('reframe')
+        for shard in ('s-0',):
+            row = result['evaluate']['shards'][shard]
+            self.assertEqual(row['decision'], 'reuse')
+            self.assertEqual(row['reason'], 'neighborhood_unchanged')
+            self.assertEqual(row['neighborhood']['changed'], [])
+            self.assertGreater(row['motion']['rms'], policy()['limit'])
+        served = self.query()
+        self.assertEqual(served['source'], 'cached')
+        self.assertEqual(served['page_version'], 'old')
+        shadow = self.call('shadow', self.req('a-0-0'))
+        self.assertTrue(shadow['comparison']['same_page'])
+        self.assertEqual(shadow['served']['neighbors'], shadow['reference']['neighbors'])
+        review = self.call('review', BASE)['summary']
+        self.assertEqual({row['comparison'] for row in review['routing']}, {'reusable'})
+        self.assertEqual(sorted(review['comparison']), ['reusable'])
 
     def test_width_change_cannot_serve_previous_cached_results(self):
         first = encoder('old', GRID)

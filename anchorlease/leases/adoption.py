@@ -1,25 +1,27 @@
 from collections import Counter
 
+from anchorlease.segments.service import comparison_class
+
 from .contracts import Disposition
+
+REBUILD_REASONS = {
+    'shard_removed': 'shard_removed',
+    'fresh_shard': 'fresh_shard',
+    'width_changed': 'width_changed',
+    'coverage_gap': 'coverage',
+    'membership_gap': 'membership',
+    'geometry_incomparable': 'geometry_incomparable',
+    'ranking_changed': 'neighbor_page_changed',
+}
 
 
 def award(observed, policy):
-    coverage = observed['coverage']
-    if not coverage['target']:
-        return Disposition('retire', 'shard_removed', None)
-    if not coverage['previous']:
-        return Disposition('rebuild', 'fresh_shard', None)
-    if not observed['encoder_width_equal']:
-        return Disposition('rebuild', 'width_changed', None)
-    if any(not cell['covered'] for cell in observed['cohorts'].values()):
-        return Disposition('rebuild', 'coverage', None)
-    if coverage['ratio'] != 1:
-        return Disposition('rebuild', 'membership', None)
-    if observed['current_layout']['state'] == 'indistinguishable':
-        return Disposition('rebuild', 'collapsed_geometry', None)
-    if observed['motion']['rms'] > policy.limit:
-        return Disposition('rebuild', 'native_motion', None)
-    return Disposition('reuse', 'within_motion_limit', policy.at + policy.shelf)
+    verdict = comparison_class(observed)
+    if verdict == 'reusable':
+        return Disposition('reuse', 'neighborhood_unchanged', policy.at + policy.shelf)
+    if verdict == 'shard_removed':
+        return Disposition('retire', REBUILD_REASONS[verdict], None)
+    return Disposition('rebuild', REBUILD_REASONS[verdict], None)
 
 
 def allocation(dispositions):
